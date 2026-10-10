@@ -285,6 +285,7 @@ void DRV8462::spiWriteRegister(uint8_t address, uint16_t data)
     spi->endTransaction();
 
     uint8_t dataMSB = (received >> 8) & 0xFF;
+    this->lastStatusByte = dataMSB;
 
     // Check that first 2 bits are set.
     if ((dataMSB & 0xC0) != 0xC0)
@@ -319,6 +320,7 @@ uint16_t DRV8462::spiReadRegister(uint8_t address)
     spi->endTransaction();
 
     uint8_t dataMSB = (received >> 8) & 0xFF;
+    this->lastStatusByte = dataMSB;
     uint8_t dataLSB = received & 0xFF;
 
     // Check that first 2 bits are set.
@@ -348,6 +350,15 @@ void DRV8462::disable()
     this->spiWriteRegister(SPI_CTRL1, ctrl1Reg);
 
     digitalWrite(ENABLE_PIN, LOW); // disable the driver
+}
+
+/**
+ * @brief Clear latched fault bits via CTRL3 CLR_FLT.
+ */
+void DRV8462::clearFaults()
+{
+    uint16_t ctrl3 = this->spiReadRegister(SPI_CTRL3);
+    this->spiWriteRegister(SPI_CTRL3, ctrl3 | CLR_FLT_MASK);
 }
 
 void DRV8462::stop()

@@ -59,7 +59,16 @@ public:
      */
     void faultDetected();
 
+    /**
+     * @brief Raw register access and SPI status for hardware diagnostics.
+     */
+    uint16_t readRegister(uint8_t address) { return this->spiReadRegister(address); }
+    void writeRegister(uint8_t address, uint16_t data) { this->spiWriteRegister(address, data); }
+    uint8_t getLastStatusByte() const { return this->lastStatusByte; }
+    void clearFaults();
+
 private:
+    uint8_t lastStatusByte = 0;
     rmt_item32_t pulse_buf[MAX_PULSES];
     SPIClass *spi;
     bool atqLearningPending;

@@ -35,6 +35,22 @@ This repository contains the embedded control firmware for the Dingo ECVT system
 - `include/config.h`: Pin mappings, timer rates, motor and controller constants, and debug flags.
 - `lib/baja_can/`: CAN transport library (TWAI wrapper and typed message helpers).
 
+## Hardware diagnostics
+
+A separate `diagnostics` build checks the DRV8462 driver and the encoder without running the controller:
+
+```
+pio run -e diagnostics -t upload -t monitor
+```
+
+On boot it runs tests that don't move the motor (SPI status frame, SPI write/readback, driver config, fault registers, encoder noise while idle) and prints a PASS/WARN/FAIL summary. A serial menu then offers:
+
+- `m`: motion test. Steps the motor +/-1600 steps at 400/1600/4000 Hz and compares the encoder reading with the commanded steps (catches dead encoders, swapped A/B or DIR, missed steps, wrong scaling). **The sheave is not homed, so make sure it is away from the ends of travel first.**
+- `w`: streams the encoder count live with the driver disabled, so you can turn the shaft by hand.
+- `f` / `c` / `r`: decode faults, clear faults, dump all driver registers.
+
+Flash the default environment again to go back to normal firmware.
+
 ## Repository structure
 
 ```

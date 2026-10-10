@@ -77,7 +77,7 @@
 // value from 0-255 to set the motor current
 #define RUN_MOTOR_CURRENT 120 
 #define HOLD_MOTOR_CURRENT 80 
-#define STEPS_PER_REVOLUTION 200 * 16 // 1.8 degree step angle = 200 steps per revolution, 16x microstepping = 3200 steps per revolution
+#define STEPS_PER_REVOLUTION (200 * 16) // 1.8 degree step angle = 200 steps per revolution, 16x microstepping = 3200 steps per revolution
 
 /**
  * @brief Auto torque (ATQ) configuration.

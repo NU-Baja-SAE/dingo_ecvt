@@ -1,3 +1,5 @@
+#ifndef DIAGNOSTICS
+
 #include <Arduino.h>
 #include "controller.h"
 #include "config.h"
@@ -24,3 +26,5 @@ void loop() {
   Serial.printf(">manual_mode:%d\n", analogRead(MANUAL_MODE_PIN));
   Serial.printf(">limit:%d\n", analogRead(LIMIT_SWITCH_PIN));
 }
+
+#endif // DIAGNOSTICS
