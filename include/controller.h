@@ -113,6 +113,15 @@ class Controller {
                    "\n>control_mode:" + controlModeToString(this->controlMode) + "|t";
         }
 
+        /**
+         * @brief Build a minimal telemetry snapshot of engine RPM and motor setpoint.
+         * @return Teleplot-formatted string.
+         */
+        std::string rpmSetpointLog() {
+            return ">Engine_RPM:" + std::to_string(enginePulseCounter.getFilteredRPM()) +
+                   "\n>setpoint:" + std::to_string(motor.getSetpoint());
+        }
+
     private:
         /**
          * @brief Periodic control tick executed by the controller timer.
