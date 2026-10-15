@@ -41,7 +41,12 @@ void Controller::init()
     pinMode(LIMIT_SWITCH_PIN, INPUT);
     motor.init();   // Start the motor timer as well
     motor.enable(); // Enable the motor driver
+#if CAN_ENABLED
     can.begin();    // Start the CAN bus
+#else
+    pinMode(CAN_TX_PIN, INPUT);
+    pinMode(CAN_RX_PIN, INPUT);
+#endif
 }
 
 /**
@@ -93,7 +98,9 @@ void Controller::timerCallback()
         Serial.printf("Motor fault detected! Fault code: 0x%X\n", fault);
     }
 
+#if CAN_ENABLED
     this->sendCan();
+#endif
 }
 
 int Controller::rpmToSetpoint(float rpm)
