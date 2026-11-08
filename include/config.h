@@ -178,6 +178,12 @@
 
 
 /**
+ * @brief Serial telemetry (Teleplot format) configuration.
+ */
+#define TELEMETRY_RATE_MS 50   // fast group: RPM, sheave setpoint/position, motion planner
+#define TELEMETRY_SLOW_DIVIDER 5 // slow group (driver, inputs, CAN, timing) every N fast frames
+
+/**
  * @brief Debug mode flags.
  */
 // #define CAN_DEBUG

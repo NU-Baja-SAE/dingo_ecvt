@@ -102,16 +102,10 @@ class Controller {
         TimerHandle_t controller_timer;
 
         /**
-         * @brief Build a human-readable telemetry snapshot.
-         * @return Multi-line log string.
+         * @brief Print a Teleplot-format telemetry frame over serial.
+         * @param includeSlow Also print driver, input, CAN, and timing data.
          */
-        std::string log() {
-            return motor.log() +
-                   "\n>Engine_RPM:" + std::to_string(enginePulseCounter.getFilteredRPM()) +
-                   "\n>brake_state:" + std::to_string(analogRead(BRAKE_PIN) > 1000 ? 1 : 0) +
-                   "\n>manual_mode:" + std::to_string(this->brake_pressed ? 1 : 0) +
-                   "\n>control_mode:" + controlModeToString(this->controlMode) + "|t";
-        }
+        void printTelemetry(bool includeSlow);
 
     private:
         /**
@@ -162,6 +156,19 @@ class Controller {
         BajaCan can;
         ControlMode controlMode = HOMING;
         float last_speed = 0.0f;
+
+        // Telemetry snapshot, written by the controller tick and read by printTelemetry().
+        float targetRPM = 0.0f;
+        float rpmError = 0.0f;
+        uint16_t driverFault = 0;
+        uint16_t driverDiag2 = 0;
+        uint16_t atqTrqDac = 0;
+        uint16_t atqCnt = 0;
+        int limitSwitchRaw = 0;
+        int manualModeRaw = 0;
+        int brakeRaw = 0;
+        uint32_t tickDurationUs = 0;
+        uint32_t maxTickDurationUs = 0;
 };
 
 

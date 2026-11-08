@@ -44,6 +44,18 @@ class Motor {
          * @brief Reset the home position to the provided step offset.
          */
         void setHome(int homePosition);
+
+        /**
+         * @brief Motion planner state from the last motor tick, for telemetry.
+         */
+        float getVelocity() { return this->currentVelocity; }
+        int getLastStepsToMove() { return this->lastStepsToMove; }
+        int getLastSpeedHz() { return this->lastSpeedHz; }
+
+        /**
+         * @brief Raw driver register read, for telemetry.
+         */
+        uint16_t readDriverRegister(uint8_t address) { return this->driver.readRegister(address); }
         
     private:
         void startTimer();
@@ -60,4 +72,6 @@ class Motor {
         static const int maxAcceleration_neg = 120000; // max acceleration in steps/s^2
         static const int maxVelocity = 80000; // max velocity in steps/s
         int setpointPosition; // in units of steps
+        int lastStepsToMove = 0; // steps commanded on the last tick
+        int lastSpeedHz = 0;     // step rate commanded on the last tick
 };

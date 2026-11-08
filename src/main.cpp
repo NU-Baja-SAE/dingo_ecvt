@@ -21,10 +21,9 @@ void setup() {
  * @brief Arduino loop for periodic telemetry.
  */
 void loop() {
-  delay(50);
-  Serial.println(controller.log().c_str());
-  Serial.printf(">manual_mode:%d\n", analogRead(MANUAL_MODE_PIN));
-  Serial.printf(">limit:%d\n", analogRead(LIMIT_SWITCH_PIN));
+  static uint32_t frame = 0;
+  delay(TELEMETRY_RATE_MS);
+  controller.printTelemetry(frame++ % TELEMETRY_SLOW_DIVIDER == 0);
 }
 
 #endif // DIAGNOSTICS

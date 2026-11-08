@@ -37,6 +37,13 @@ public:
         return filteredRPM;
     }
 
+    /**
+     * @brief Return the last RPM sample before filtering.
+     */
+    float getRawRPM() const {
+        return rawRPM;
+    }
+
 private:
     pcnt_unit_t counterId;
     int magnetCount; // number of magnets on the wheel, used for RPM calculation
@@ -45,4 +52,5 @@ private:
     bool hasLastSample = false;
     LowPassFilter rpmFilter = LowPassFilter(0.2);
     float filteredRPM = 0.0f;
+    float rawRPM = 0.0f;
 };

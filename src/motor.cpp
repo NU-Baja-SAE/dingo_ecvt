@@ -134,7 +134,8 @@ void Motor::timerCallback()
     {        stepsToMove = distanceToSetpoint;
     }
 
-    debugPrintf(">stepsToMove:%d\n", stepsToMove);
+    this->lastStepsToMove = stepsToMove;
+    this->lastSpeedHz = abs(speed_hz);
     this->driver.moveSteps(stepsToMove, abs(speed_hz));
     this->lastPosition = this->currentPosition; // update last position for velocity calculation in the next timer callback
 

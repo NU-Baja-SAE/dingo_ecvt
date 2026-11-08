@@ -106,6 +106,8 @@ float PulseCounter::getRPM() {
     lastCount = currentCount;
     lastSampleTimeMs = currentTimeMs;
 
+    rawRPM = rpm;
+
     // Apply low-pass filter to smooth out RPM readings.
     rpm = rpmFilter.filter(rpm);
     filteredRPM = rpm;

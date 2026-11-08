@@ -52,8 +52,13 @@ void Controller::timerCallback()
     // Determine motor setpoint based on mode
     int32_t motorSetpoint = 0;
 
+    uint32_t tickStartUs = micros();
+
     float engineRPM = enginePulseCounter.getRPM();
-    this->brake_pressed = analogRead(BRAKE_PIN) > 1000;
+    this->brakeRaw = analogRead(BRAKE_PIN);
+    this->limitSwitchRaw = analogRead(LIMIT_SWITCH_PIN);
+    this->manualModeRaw = analogRead(MANUAL_MODE_PIN);
+    this->brake_pressed = this->brakeRaw > 1000;
 
     this->setMode();
 
@@ -93,7 +98,86 @@ void Controller::timerCallback()
         Serial.printf("Motor fault detected! Fault code: 0x%X\n", fault);
     }
 
+    // Driver status for telemetry. SPI is read here (timer task, same as the motor
+    // timer) rather than from loop() so transactions never interleave.
+    this->driverFault = fault;
+    this->driverDiag2 = motor.readDriverRegister(SPI_DIAG2);
+    this->atqTrqDac = motor.readDriverRegister(SPI_ATQ_CTRL16);
+    this->atqCnt = ((motor.readDriverRegister(SPI_ATQ_CTRL2) & ATQ_CNT_MSB_MASK) << 3) |
+                   (motor.readDriverRegister(SPI_ATQ_CTRL1) & 0xFF);
+
     this->sendCan();
+
+    this->tickDurationUs = micros() - tickStartUs;
+    if (this->tickDurationUs > this->maxTickDurationUs)
+    {
+        this->maxTickDurationUs = this->tickDurationUs;
+    }
+}
+
+/**
+ * @brief Print a Teleplot-format telemetry frame.
+ *
+ * Fast group: engine RPM, sheave setpoint vs encoder position, motion planner.
+ * Slow group: driver status/current, raw inputs, CAN bus health, loop timing.
+ */
+void Controller::printTelemetry(bool includeSlow)
+{
+    int position = motor.getPosition();
+    int setpoint = motor.getSetpoint();
+
+    Serial.printf(">rpm:%.0f\n>rpm_raw:%.0f\n>rpm_target:%.0f\n>rpm_error:%.0f\n>pulse_count:%d\n",
+                  enginePulseCounter.getFilteredRPM(),
+                  enginePulseCounter.getRawRPM(),
+                  this->targetRPM,
+                  this->rpmError,
+                  enginePulseCounter.getCount());
+    Serial.printf(">setpoint:%d\n>pos:%d\n>pos_error:%d\n>vel:%.0f\n>steps_cmd:%d\n>step_hz:%d\n",
+                  setpoint,
+                  position,
+                  setpoint - position,
+                  motor.getVelocity(),
+                  motor.getLastStepsToMove(),
+                  motor.getLastSpeedHz());
+    Serial.printf(">control_mode:%s|t\n", controlModeToString(this->controlMode).c_str());
+
+    if (!includeSlow)
+    {
+        return;
+    }
+
+    // Driver: auto-torque current (0-255 of full scale) and fault/diagnostic bits.
+    Serial.printf(">atq_dac:%u\n>atq_cnt:%u\n>drv_fault:%u\n>drv_stall:%d\n>drv_open_load:%d\n>drv_overtemp:%d\n",
+                  this->atqTrqDac,
+                  this->atqCnt,
+                  this->driverFault,
+                  (this->driverDiag2 & STALL_MASK) ? 1 : 0,
+                  (this->driverDiag2 & (OL_A_MASK | OL_B_MASK)) ? 1 : 0,
+                  (this->driverDiag2 & (OTW_MASK | OTS_MASK)) ? 1 : 0);
+
+    // Raw inputs.
+    Serial.printf(">brake_raw:%d\n>brake_pressed:%d\n>limit_raw:%d\n>limit_pressed:%d\n>manual_mode_raw:%d\n>homing_triggered:%d\n",
+                  this->brakeRaw,
+                  this->brake_pressed ? 1 : 0,
+                  this->limitSwitchRaw,
+                  this->limitSwitchRaw > 2000 ? 1 : 0,
+                  this->manualModeRaw,
+                  this->homingFirstTrigger ? 1 : 0);
+
+    // CAN bus health (state: 0=stopped, 1=running, 2=bus-off, 3=recovering).
+    twai_status_info_t status;
+    if (twai_get_status_info(&status) == ESP_OK)
+    {
+        Serial.printf(">can_state:%d\n>can_tx_err:%u\n>can_rx_err:%u\n>can_tx_failed:%u\n>can_tx_queue:%u\n",
+                      status.state,
+                      status.tx_error_counter,
+                      status.rx_error_counter,
+                      status.tx_failed_count,
+                      status.msgs_to_tx);
+    }
+
+    // Controller tick timing; should stay well under CONTROLLER_TIMER_RATE.
+    Serial.printf(">tick_us:%u\n>tick_max_us:%u\n", this->tickDurationUs, this->maxTickDurationUs);
 }
 
 int Controller::rpmToSetpoint(float rpm)
@@ -112,8 +196,11 @@ int Controller::rpmToSetpoint(float rpm)
         break;
     }
 
+    this->targetRPM = targetRPM;
+
     if (rpm < ENGINE_ENGAGE_RPM)
     {
+        this->rpmError = 0.0f;
         return IDLE_MOTOR_SETPOINT;
     }
     else
@@ -130,6 +217,7 @@ int Controller::rpmToSetpoint(float rpm)
         low_setpoint = clamp(low_setpoint, IDLE_MOTOR_SETPOINT, LOW_MAX_SETPOINT);
 
         this->last_Error = rpmError;
+        this->rpmError = rpmError;
         if (this->controlMode == BRAKE_CHECK) {
             return clamp(this->motor.getPosition() + d_setpoint, low_setpoint, MAX_MOTOR_SETPOINT_BRAKE_MODE);
         }
