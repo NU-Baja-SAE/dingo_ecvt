@@ -1,0 +1,161 @@
+eCVT CONTROLLER - SIMPLIFIED RUNDOWN
+====================================
+
+This is an eCVT controller. It reads the engine RPM and moves a stepper motor
+that squeezes the CVT sheave, so the engine stays near a target RPM.
+
+
+THE BIG PICTURE
+---------------
+
+The work is split across three loops running at the same time:
+
+  Loop               How often   Where                          What it does
+  ----------------   ---------   ----------------------------   ------------------------------------------
+  Controller timer   every 50ms  Controller::timerCallback()    Reads the sensors and decides where the
+                                                                motor should go
+  Motor timer        every 10ms  Motor::timerCallback()         Moves the motor toward that spot smoothly
+  Arduino loop()     every 50ms  main.cpp                       Prints telemetry to the serial port for
+                                                                Teleplot
+
+Think of it as a manager and a worker. The controller (the manager) says
+"go to position 3000". The motor (the worker) gets there smoothly, without
+jerking or overshooting.
+
+
+THE CLASSES
+-----------
+
+- Controller: the brain. It owns everything below and makes the decisions.
+
+- Motor: wraps the stepper. It holds:
+    - DRV8462 driver: talks over SPI to the motor driver chip, which sends the
+      step pulses and reports faults.
+    - Encoder encoder: reports where the motor actually is.
+
+- PulseCounter: counts hall-sensor pulses from magnets on the engine and turns
+  them into RPM, smoothed by a LowPassFilter.
+
+- BajaCan: sends and receives messages on the car's CAN bus.
+
+- PID: a small helper class in controller.h. Nothing uses it right now, because
+  rpmToSetpoint does its own PD math.
+
+- ControlMode: an enum listing the possible modes: POWER, TORQUE, HOMING,
+  BRAKE, and so on.
+
+
+HOW THE TIMER WORKS
+-------------------
+
+In Controller::init():
+
+    controller_timer = xTimerCreate("controller_timer",
+        pdMS_TO_TICKS(CONTROLLER_TIMER_RATE),  // every 50 ms
+        pdTRUE,                                 // repeat forever
+        (void *)this,                           // remember "which Controller"
+        [](TimerHandle_t xTimer) { ... controller->timerCallback(); });
+
+In plain terms: "FreeRTOS, please call this function every 50 ms, forever."
+
+The (void*)this part is needed because FreeRTOS only knows how to call plain
+functions, not class methods. So the code hands FreeRTOS a pointer to the
+controller object. When the timer fires, the small lambda gets that pointer
+back out (pvTimerGetTimerID) and calls controller->timerCallback().
+Motor::startTimer() uses the same trick at 10 ms.
+
+
+WHAT HAPPENS AT STARTUP
+-----------------------
+
+1. setup() calls controller.init().
+2. init():
+     - resets the homing state
+     - starts the 50 ms controller timer
+     - calls motor.init(), which starts the driver and the 10 ms motor timer
+     - enables the motor and starts CAN
+3. The mode starts as HOMING, so the first thing the system does is find its
+   zero position.
+
+
+ONE CONTROLLER TICK (EVERY 50 MS)
+---------------------------------
+
+timerCallback() runs these steps:
+
+1. Read the inputs: engine RPM, the brake sensor, the limit switch, and the
+   mode knob.
+
+2. Pick a mode with setMode(). The mode knob is an analog voltage, and
+   different voltage ranges select POWER, TORQUE, ACCELERATION or BRAKE_CHECK.
+   Turning it all the way up starts HOMING. While homing is running, setMode()
+   doesn't change the mode.
+
+3. Choose a target position based on the mode:
+     - POWER / TORQUE / etc.: rpmToSetpoint(rpm) does the CVT control
+       (explained below). If the brake is pressed, the target becomes the
+       home position.
+     - HOMING: homingRoutine() finds the limit switch.
+     - BRAKE: target is the home position.
+     - DEBUG: sweeps the motor slowly for testing.
+
+4. Give the motor its target with motor.setSetpoint(...).
+
+5. Check the driver chip for faults and read its status registers for
+   telemetry.
+
+6. Send data over CAN with sendCan(): RPM, setpoint, position and brake state.
+
+7. Time itself so you can see whether a tick is getting close to its 50 ms
+   budget.
+
+
+THE KEY FUNCTIONS
+-----------------
+
+rpmToSetpoint() - the actual CVT logic.
+  - Below the engage RPM, the motor sits at the idle position.
+  - Above it, it computes the error: target RPM minus actual RPM.
+      - If the engine is spinning too fast, it shifts the sheave so the CVT
+        takes more load and pulls the RPM down.
+      - If the engine is too slow, it shifts the other way.
+  - The change is  -error * Kp + (change in error) * Kd,  added to the current
+    position. This is a PD controller.
+  - The result is clamped between a minimum, which rises as RPM rises, and a
+    maximum.
+
+homingRoutine() - a 3-step search:
+  1. Move toward the limit switch quickly until it's hit.
+  2. Back off for 400 ms.
+  3. Creep back slowly until the switch is hit again. That spot becomes the
+     home position. Then it switches to POWER mode and moves 800 steps away
+     from the switch.
+
+Motor::timerCallback() (every 10 ms) - the smoothing layer:
+  - It reads the encoder to get the real position and speed.
+  - It works out how fast it would have to go to reach the setpoint.
+  - It limits that speed by maximum acceleration and maximum velocity.
+  - It slows down early so it doesn't overshoot.
+  - Then it tells the driver chip to take N steps at that speed.
+
+printTelemetry() - prints ">name:value" lines, which is the Teleplot format.
+  The fast values print every frame. The slow ones (driver status, raw inputs,
+  CAN health, timing) print every few frames.
+
+
+A FEW THINGS NOTICED WHILE READING
+----------------------------------
+
+- readCan() is never called, so incoming brake and speed messages from CAN are
+  ignored right now.
+
+- The PID class is unused.
+
+- The BRAKE case is missing a "break;". It falls into default, which does
+  nothing, so it's harmless, but worth cleaning up.
+
+- Two timers touch the motor at once. The controller's 50 ms timer reads the
+  driver over SPI while the motor's 10 ms timer sends it step commands. A
+  comment in the code says this is safe because FreeRTOS runs both timer
+  callbacks one after another on the same task, so they can't interrupt each
+  other.
