@@ -12,6 +12,15 @@
 #define CAN_RX_PIN GPIO_NUM_4
 #define CAN_ENABLED 0 // 0 leaves the CAN pins as undriven inputs
 
+#define LOGGER_UART_TX_PIN GPIO_NUM_27
+
+/**
+ * @brief Fake RPM staircase after homing (bench / Teleplot testing).
+ * Wait 5s in POWER, then 2000/2500/3000/3500/1500 RPM for 5s each, then 0.
+ */
+#define FAKE_RPM_WAVE 0
+#define FAKE_RPM_WAIT_MS 5000
+#define FAKE_RPM_STEP_MS 5000
 
 /**
  * @brief Hall-effect pulse counter configuration.
@@ -22,10 +31,6 @@
 #define PRIMARY_HALL_PIN GPIO_NUM_26
 #define PRIMARY_COUNTER_ID PCNT_UNIT_1
 #define PRIMARY_MAGNET_COUNT 6
-
-// #define SECONDARY_HALL_PIN GPIO_NUM_27
-// #define SECONDARY_COUNTER_ID PCNT_UNIT_3
-// #define SECONDARY_MAGNET_COUNT 6
 
 /**
  * @brief Quadrature encoder configuration.
@@ -129,13 +134,6 @@
 
 #define LOW_GEAR 3.6
 #define HIGH_GEAR 0.9
-
-
-/**
- * @brief Brake input configuration.
- */
-#define BRAKE_THRESHOLD 0.5f // threshold for brake pedal position to switch to brake
-#define BRAKE_PIN GPIO_NUM_27
 
 
 /**

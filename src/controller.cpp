@@ -58,10 +58,14 @@ void Controller::timerCallback()
     int32_t motorSetpoint = 0;
 
     float engineRPM = enginePulseCounter.getRPM();
-    this->brake_pressed = analogRead(BRAKE_PIN) > 1000;
-
     this->setMode();
 
+#if FAKE_RPM_WAVE
+    float fakeRPM = 0.0f;
+    if (this->tryGetFakeRpm(fakeRPM)) {
+        engineRPM = fakeRPM;
+    }
+#endif
     switch (this->controlMode)
     {
     case POWER:
@@ -69,9 +73,6 @@ void Controller::timerCallback()
     case BRAKE_CHECK:
     case ACCELERATION:
         motorSetpoint = this->rpmToSetpoint(engineRPM);
-        if (this->brake_pressed) {
-            motorSetpoint = HOME_POSITION;
-        }
         break;
 
     case DEBUG:
@@ -82,14 +83,17 @@ void Controller::timerCallback()
         motorSetpoint = this->homingRoutine();
         break;
 
-    case BRAKE:
-        motorSetpoint = HOME_POSITION;
     default:
         break;
     }
 
     // Apply setpoint to the motor controller.
     motor.setSetpoint(motorSetpoint);
+
+    const Telemetry sample{engineRPM, motorSetpoint, motor.getPosition()};
+    portENTER_CRITICAL(&telemetryMux);
+    telemetry = sample;
+    portEXIT_CRITICAL(&telemetryMux);
 
     // Check for motor faults reported by the driver.
     uint16_t fault = motor.getFault();
@@ -101,6 +105,14 @@ void Controller::timerCallback()
 #if CAN_ENABLED
     this->sendCan();
 #endif
+}
+
+Controller::Telemetry Controller::telemetrySnapshot()
+{
+    portENTER_CRITICAL(&telemetryMux);
+    const Telemetry sample = telemetry;
+    portEXIT_CRITICAL(&telemetryMux);
+    return sample;
 }
 
 int Controller::rpmToSetpoint(float rpm)
@@ -133,6 +145,7 @@ int Controller::rpmToSetpoint(float rpm)
         float d_setpoint = -rpmError * RPM_Kp + d_error * RPM_Kd; // negative because lower rpm means more negative sheve position position
 
         float low_setpoint = lerp(IDLE_MOTOR_SETPOINT, LOW_MAX_SETPOINT, (rpm - ENGINE_ENGAGE_RPM) / (ENGINE_MAX_RPM - ENGINE_ENGAGE_RPM));
+        // figure out what low_setpoint means
 
         low_setpoint = clamp(low_setpoint, IDLE_MOTOR_SETPOINT, LOW_MAX_SETPOINT);
 
@@ -143,9 +156,6 @@ int Controller::rpmToSetpoint(float rpm)
         return clamp(this->motor.getPosition() + d_setpoint, low_setpoint, MAX_MOTOR_SETPOINT);
     }
 }
-
-
-
 
 #define HOME_SPEED 400
 #define HOME_SPEED_SLOW 50
@@ -184,6 +194,10 @@ int Controller::homingRoutine()
             this->motor.setHome(LIMIT_SWITCH_POS);
             this->resetHomingRoutine();
             this->controlMode = POWER;
+#if FAKE_RPM_WAVE
+            this->fakeRpmArmed = true;
+            this->fakeRpmEpochMs = 0;
+#endif
             // Move outward to clear the switch after homing completes.
             return this->motor.getPosition() + 800;
         }
@@ -200,7 +214,50 @@ void Controller::resetHomingRoutine()
 {
     this->homingFirstTrigger = false;
     this->homingTriggerTime = 0;
+#if FAKE_RPM_WAVE
+    this->fakeRpmArmed = false;
+    this->fakeRpmEpochMs = 0;
+#endif
 }
+
+#if FAKE_RPM_WAVE
+/**
+ * @brief Post-homing RPM staircase for bench testing.
+ * @param outRPM Fake RPM when active.
+ * @return true if fake RPM should override the hall sensor.
+ */
+bool Controller::tryGetFakeRpm(float &outRPM)
+{
+    if (!this->fakeRpmArmed || this->controlMode != POWER) {
+        return false;
+    }
+
+    if (this->fakeRpmEpochMs == 0) {
+        this->fakeRpmEpochMs = millis();
+    }
+
+    const unsigned long elapsedMs = millis() - this->fakeRpmEpochMs;
+    if (elapsedMs < FAKE_RPM_WAIT_MS) {
+        return false;
+    }
+
+    const unsigned long stepMs = elapsedMs - FAKE_RPM_WAIT_MS;
+    if (stepMs < FAKE_RPM_STEP_MS) {
+        outRPM = 2000.0f;
+    } else if (stepMs < 2 * FAKE_RPM_STEP_MS) {
+        outRPM = 2500.0f;
+    } else if (stepMs < 3 * FAKE_RPM_STEP_MS) {
+        outRPM = 3000.0f;
+    } else if (stepMs < 4 * FAKE_RPM_STEP_MS) {
+        outRPM = 3500.0f;
+    } else if (stepMs < 5 * FAKE_RPM_STEP_MS) {
+        outRPM = 1500.0f;
+    } else {
+        outRPM = 0.0f;
+    }
+    return true;
+}
+#endif
 
 
 
@@ -235,14 +292,6 @@ void Controller::sendCan() {
         #endif
     }
 
-    CanMessage brakeStateMsg(CanDatabase::SECONDARY_RPM.id, (float)(this->brake_pressed ? 1 : 0));
-    ret = can.writeMessage(brakeStateMsg, 0);
-    if (ret != ESP_OK)    {
-        #ifdef CAN_DEBUG
-        Serial.printf("Failed to send BRAKE_STATE message. Error code: %s\n", esp_err_to_name(ret));
-        #endif
-    }
-
     #ifdef CAN_DEBUG
     twai_status_info_t status;
     if (twai_get_status_info(&status) == ESP_OK) {
@@ -250,35 +299,6 @@ void Controller::sendCan() {
     }
     #endif
 }
-
-/**
- * @brief Read inbound CAN messages for brake and mode data.
- */
-void Controller::readCan() {
-    CanMessage message;
-    while (can.readMessage(message, 0) == ESP_OK) {
-        if (message.getId() == CanDatabase::BRAKE_POT.id && message.getDataType() == CanDatabase::BRAKE_POT.type) {
-            this->brake_pos = message.getFloat();
-            #ifdef CAN_DEBUG
-            Serial.printf(">BRAKE_POT:%.2f\n", this->brake_pos);
-            #endif
-
-            if (this->brake_pos > BRAKE_THRESHOLD) {
-                this->controlMode = BRAKE;
-            } else {
-                this->controlMode = POWER;  
-            }
-        } else if (message.getId() == CanDatabase::LINEAR_SPEED.id && message.getDataType() == CanDatabase::LINEAR_SPEED.type) {
-            float linearSpeed = message.getFloat();
-            #ifdef CAN_DEBUG
-            Serial.printf(">LINEAR_SPEED:%.2f\n", linearSpeed);
-            #endif
-
-        }
-
-    }
-}
-
 
 /**
  * @brief Set control mode from the manual selector input.

@@ -54,7 +54,6 @@ enum ControlMode {
     TORQUE,
     POWER,
     MANUAL,
-    BRAKE,
     DEBUG,
     HOMING,
     BRAKE_CHECK,
@@ -71,7 +70,6 @@ inline std::string controlModeToString(ControlMode mode) {
         case TORQUE: return "TORQUE";
         case POWER: return "POWER";
         case MANUAL: return "MANUAL";
-        case BRAKE: return "BRAKE";
         case DEBUG: return "DEBUG";
         case HOMING: return "HOMING";
         case BRAKE_CHECK: return "BRAKE_CHECK";
@@ -108,18 +106,22 @@ class Controller {
         std::string log() {
             return motor.log() +
                    "\n>Engine_RPM:" + std::to_string(enginePulseCounter.getFilteredRPM()) +
-                   "\n>brake_state:" + std::to_string(analogRead(BRAKE_PIN) > 1000 ? 1 : 0) +
-                   "\n>manual_mode:" + std::to_string(this->brake_pressed ? 1 : 0) +
                    "\n>control_mode:" + controlModeToString(this->controlMode) + "|t";
         }
 
-        /**
-         * @brief Build a minimal telemetry snapshot of engine RPM and motor setpoint.
-         * @return Teleplot-formatted string.
-         */
+        struct Telemetry {
+            float engineRPM;
+            int motorSetpoint;
+            int motorPosition;
+        };
+
+        Telemetry telemetrySnapshot();
+
+        /** @brief Format engine RPM and motor setpoint for Teleplot. */
         std::string rpmSetpointLog() {
-            return ">Engine_RPM:" + std::to_string(enginePulseCounter.getFilteredRPM()) +
-                   "\n>setpoint:" + std::to_string(motor.getSetpoint());
+            const Telemetry sample = telemetrySnapshot();
+            return ">Engine_RPM:" + std::to_string(sample.engineRPM) +
+                   "\n>setpoint:" + std::to_string(sample.motorSetpoint);
         }
 
     private:
@@ -152,18 +154,20 @@ class Controller {
         void sendCan();
 
         /**
-         * @brief Consume CAN commands for mode and brake state.
-         */
-        void readCan();
-
-        /**
          * @brief Update control mode based on manual mode input.
          */
         void setMode();
 
+#if FAKE_RPM_WAVE
+        /**
+         * @brief If the post-homing fake RPM wave is active, write the override RPM.
+         * @param outRPM Overridden RPM when returning true.
+         * @return true when fake RPM should replace the sensor reading.
+         */
+        bool tryGetFakeRpm(float &outRPM);
+#endif
+
         float last_Error;
-        float brake_pos = 0.0f;
-        bool brake_pressed = false;
         bool homingFirstTrigger = false;
         unsigned long homingTriggerTime = 0;
         Motor motor;
@@ -171,6 +175,12 @@ class Controller {
         BajaCan can;
         ControlMode controlMode = HOMING;
         float last_speed = 0.0f;
+        portMUX_TYPE telemetryMux = portMUX_INITIALIZER_UNLOCKED;
+        Telemetry telemetry{};
+#if FAKE_RPM_WAVE
+        bool fakeRpmArmed = false;
+        unsigned long fakeRpmEpochMs = 0;
+#endif
 };
 
 
