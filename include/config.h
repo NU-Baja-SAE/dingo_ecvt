@@ -14,13 +14,6 @@
 
 #define LOGGER_UART_TX_PIN GPIO_NUM_27
 
-/**
- * @brief Fake RPM staircase after homing (bench / Teleplot testing).
- * Wait 5s in POWER, then 2000/2500/3000/3500/1500 RPM for 5s each, then 0.
- */
-#define FAKE_RPM_WAVE 0
-#define FAKE_RPM_WAIT_MS 5000
-#define FAKE_RPM_STEP_MS 5000
 
 /**
  * @brief Hall-effect pulse counter configuration.

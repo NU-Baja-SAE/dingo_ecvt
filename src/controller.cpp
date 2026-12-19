@@ -60,12 +60,6 @@ void Controller::timerCallback()
     float engineRPM = enginePulseCounter.getRPM();
     this->setMode();
 
-#if FAKE_RPM_WAVE
-    float fakeRPM = 0.0f;
-    if (this->tryGetFakeRpm(fakeRPM)) {
-        engineRPM = fakeRPM;
-    }
-#endif
     switch (this->controlMode)
     {
     case POWER:
@@ -194,10 +188,6 @@ int Controller::homingRoutine()
             this->motor.setHome(LIMIT_SWITCH_POS);
             this->resetHomingRoutine();
             this->controlMode = POWER;
-#if FAKE_RPM_WAVE
-            this->fakeRpmArmed = true;
-            this->fakeRpmEpochMs = 0;
-#endif
             // Move outward to clear the switch after homing completes.
             return this->motor.getPosition() + 800;
         }
@@ -214,51 +204,7 @@ void Controller::resetHomingRoutine()
 {
     this->homingFirstTrigger = false;
     this->homingTriggerTime = 0;
-#if FAKE_RPM_WAVE
-    this->fakeRpmArmed = false;
-    this->fakeRpmEpochMs = 0;
-#endif
 }
-
-#if FAKE_RPM_WAVE
-/**
- * @brief Post-homing RPM staircase for bench testing.
- * @param outRPM Fake RPM when active.
- * @return true if fake RPM should override the hall sensor.
- */
-bool Controller::tryGetFakeRpm(float &outRPM)
-{
-    if (!this->fakeRpmArmed || this->controlMode != POWER) {
-        return false;
-    }
-
-    if (this->fakeRpmEpochMs == 0) {
-        this->fakeRpmEpochMs = millis();
-    }
-
-    const unsigned long elapsedMs = millis() - this->fakeRpmEpochMs;
-    if (elapsedMs < FAKE_RPM_WAIT_MS) {
-        return false;
-    }
-
-    const unsigned long stepMs = elapsedMs - FAKE_RPM_WAIT_MS;
-    if (stepMs < FAKE_RPM_STEP_MS) {
-        outRPM = 2000.0f;
-    } else if (stepMs < 2 * FAKE_RPM_STEP_MS) {
-        outRPM = 2500.0f;
-    } else if (stepMs < 3 * FAKE_RPM_STEP_MS) {
-        outRPM = 3000.0f;
-    } else if (stepMs < 4 * FAKE_RPM_STEP_MS) {
-        outRPM = 3500.0f;
-    } else if (stepMs < 5 * FAKE_RPM_STEP_MS) {
-        outRPM = 1500.0f;
-    } else {
-        outRPM = 0.0f;
-    }
-    return true;
-}
-#endif
-
 
 
 /**

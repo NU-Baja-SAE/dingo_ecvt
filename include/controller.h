@@ -158,14 +158,6 @@ class Controller {
          */
         void setMode();
 
-#if FAKE_RPM_WAVE
-        /**
-         * @brief If the post-homing fake RPM wave is active, write the override RPM.
-         * @param outRPM Overridden RPM when returning true.
-         * @return true when fake RPM should replace the sensor reading.
-         */
-        bool tryGetFakeRpm(float &outRPM);
-#endif
 
         float last_Error;
         bool homingFirstTrigger = false;
@@ -177,10 +169,7 @@ class Controller {
         float last_speed = 0.0f;
         portMUX_TYPE telemetryMux = portMUX_INITIALIZER_UNLOCKED;
         Telemetry telemetry{};
-#if FAKE_RPM_WAVE
-        bool fakeRpmArmed = false;
-        unsigned long fakeRpmEpochMs = 0;
-#endif
+
 };
 
 
