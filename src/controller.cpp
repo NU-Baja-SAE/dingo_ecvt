@@ -16,16 +16,29 @@ void Controller::init()
 {
     this->last_Error = 0.0f;
     this->resetHomingRoutine();
+
+    pinMode(LIMIT_SWITCH_PIN, INPUT);
+
+    #if CAN_ENABLED         // preprocessor directives (branch chosen by configs, not runtime)
+        can.begin();
+    #else 
+        pinMode(CAN_TX_PIN, INPUT);
+        pinMode(CAN_RX_PIN, INPUT);
+    #endif
+
+    motor.init();   // Start the motor timer as well
+    motor.enable(); // Enable the motor driver
+
     controller_timer = xTimerCreate("controller_timer",
-                                    pdMS_TO_TICKS(CONTROLLER_TIMER_RATE),
-                                    pdTRUE,
-                                    (void *)this, // Pass the Controller instance as timer ID
-                                    [](TimerHandle_t xTimer)
+                                    pdMS_TO_TICKS(CONTROLLER_TIMER_RATE), // converts your time period into FreeRTOS ticks
+                                    pdTRUE,                               // makes the rtos task repeat automatically rather than fire once (pdFALSE)
+                                    (void *)this,                         // Pass the Controller instance as timer ID
+                                    [](TimerHandle_t xTimer)              // This is the function to run, written as a lamda function here
                                     {
                                         // Timer callback function lambda
                                         // retrieve the Controller instance from the timer ID and call the timerCallback method
                                         Controller *controller = static_cast<Controller *>(pvTimerGetTimerID(xTimer));
-                                        controller->timerCallback();
+                                        controller->timerCallback();     // runs timer_callback
                                     });
 
     if (!controller_timer)
@@ -38,15 +51,6 @@ void Controller::init()
         Serial.printf("ERROR: Controller timer could not be started\n");
     }
 
-    pinMode(LIMIT_SWITCH_PIN, INPUT);
-    motor.init();   // Start the motor timer as well
-    motor.enable(); // Enable the motor driver
-#if CAN_ENABLED
-    can.begin();    // Start the CAN bus
-#else
-    pinMode(CAN_TX_PIN, INPUT);
-    pinMode(CAN_RX_PIN, INPUT);
-#endif
 }
 
 /**
