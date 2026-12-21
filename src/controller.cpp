@@ -7,11 +7,11 @@ Controller::Controller() : motor(),
                            enginePulseCounter(PRIMARY_HALL_PIN, PRIMARY_COUNTER_ID, PRIMARY_MAGNET_COUNT),
                            can(CAN_TX_PIN, CAN_RX_PIN)
 {
+
 }
 
-/**
- * @brief Start control timers, initialize I/O, and bring up CAN.
- */
+
+
 void Controller::init()
 {
     this->last_Error = 0.0f;
@@ -53,9 +53,8 @@ void Controller::init()
 
 }
 
-/**
- * @brief Main control loop tick executed by the FreeRTOS timer.
- */
+
+
 void Controller::timerCallback()
 {
     // Determine motor setpoint based on mode
@@ -100,10 +99,12 @@ void Controller::timerCallback()
         Serial.printf("Motor fault detected! Fault code: 0x%X\n", fault);
     }
 
-#if CAN_ENABLED
-    this->sendCan();
-#endif
+    #if CAN_ENABLED
+        this->sendCan();
+    #endif
 }
+
+
 
 Controller::Telemetry Controller::telemetrySnapshot()
 {
@@ -112,6 +113,8 @@ Controller::Telemetry Controller::telemetrySnapshot()
     portEXIT_CRITICAL(&telemetryMux);
     return sample;
 }
+
+
 
 int Controller::rpmToSetpoint(float rpm)
 {
@@ -124,26 +127,27 @@ int Controller::rpmToSetpoint(float rpm)
     case TORQUE:
         targetRPM = ENGINE_IDEAL_RPM_TORQUE;
         break;
-    default:
+    default:                                    // all CASE statements must have default
         targetRPM = ENGINE_IDEAL_RPM_POWER;
         break;
     }
 
-    if (rpm < ENGINE_ENGAGE_RPM)
+    if (rpm < ENGINE_ENGAGE_RPM) 
     {
         return IDLE_MOTOR_SETPOINT;
     }
-    else
+    else 
     {
 
         float rpmError = targetRPM - rpm; // positive error means the rpm is too low
 
         float d_error = this->last_Error - rpmError; // Derivative error
 
-        float d_setpoint = -rpmError * RPM_Kp + d_error * RPM_Kd; // negative because lower rpm means more negative sheve position position
+        float d_setpoint = -rpmError * RPM_Kp + d_error * RPM_Kd; // negative because if rpmError is positive then rpm is too low, which means we want to decrease the sheave position
 
         float low_setpoint = lerp(IDLE_MOTOR_SETPOINT, LOW_MAX_SETPOINT, (rpm - ENGINE_ENGAGE_RPM) / (ENGINE_MAX_RPM - ENGINE_ENGAGE_RPM));
         // figure out what low_setpoint means
+        // once the engine is engaged, it just limits how low the setpoint can go (not just IDLE, it's lerped)
 
         low_setpoint = clamp(low_setpoint, IDLE_MOTOR_SETPOINT, LOW_MAX_SETPOINT);
 
@@ -155,13 +159,8 @@ int Controller::rpmToSetpoint(float rpm)
     }
 }
 
-#define HOME_SPEED 400
-#define HOME_SPEED_SLOW 50
 
-/**
- * @brief 3-step homing routine to find the mechanical limit switch.
- * @return Motor setpoint for the current homing phase.
- */
+
 int Controller::homingRoutine()
 {
     // Limit switch is active high.
@@ -204,11 +203,14 @@ int Controller::homingRoutine()
     return this->motor.getPosition();
 }
 
+
+
 void Controller::resetHomingRoutine()
 {
     this->homingFirstTrigger = false;
     this->homingTriggerTime = 0;
 }
+
 
 
 /**
@@ -249,6 +251,8 @@ void Controller::sendCan() {
     }
     #endif
 }
+
+
 
 /**
  * @brief Set control mode from the manual selector input.

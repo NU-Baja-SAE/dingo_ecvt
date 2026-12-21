@@ -84,19 +84,14 @@ inline std::string controlModeToString(ControlMode mode) {
  */
 class Controller {
     public:
-        /**
-         * @brief Construct the controller and its subsystems.
-         */
+
+        /** @brief Construct the controller and its subsystems. */
         Controller();
 
-        /**
-         * @brief Initialize timers, I/O, motor driver, and CAN.
-         */
+        /** @brief Initialize timers, I/O, motor driver, and CAN. */
         void init();
 
-        /**
-         * @brief FreeRTOS timer handle used by main health checks.
-         */
+        /** @brief Handle for the FreeRTOS timer that triggers periodic control updates. */
         TimerHandle_t controller_timer;
 
         /**
@@ -125,9 +120,7 @@ class Controller {
         }
 
     private:
-        /**
-         * @brief Periodic control tick executed by the controller timer.
-         */
+        /** @brief Main control loop tick executed by the FreeRTOS timer. */
         void timerCallback();
 
         /**
@@ -138,7 +131,7 @@ class Controller {
         int rpmToSetpoint(float engineRPM);
 
         /**
-         * @brief Perform the limit-switch homing sequence.
+         * @brief 3-step homing routine to find the mechanical limit switch.
          * @return Motor setpoint for the current homing step.
          */
         int homingRoutine();
@@ -149,14 +142,16 @@ class Controller {
         void resetHomingRoutine();
 
         /**
+         * @brief Update control mode based on manual mode input.
+         */
+        void setMode();
+
+        /**
          * @brief Publish telemetry over CAN.
          */
         void sendCan();
 
-        /**
-         * @brief Update control mode based on manual mode input.
-         */
-        void setMode();
+        
 
 
         float last_Error;

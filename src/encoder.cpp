@@ -61,9 +61,8 @@ int Encoder::getCount()
     return count;
 }
 
-/**
- * @brief Return encoder position in stepper motor steps.
- */
+// getCount returns encoder count
+// count / COUNT_PER_REV returns how many revolutions (1.1, 1.2) and then * steps_per_rev tells you how many encoder steps
 int Encoder::getSteps() {
     int32_t count = this->getCount();
     return (count * STEPS_PER_REVOLUTION) / COUNT_PER_REV;

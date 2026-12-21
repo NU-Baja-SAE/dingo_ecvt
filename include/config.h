@@ -53,7 +53,6 @@
 /**
  * @brief FreeRTOS timer rates.
  */
-
 #define CONTROLLER_TIMER_RATE 50 // Control timer rate in milliseconds
 #define MOTOR_TIMER_RATE 10       // Motor timer rate in milliseconds
 
@@ -113,9 +112,7 @@
 
 
 
-/**
- * @brief Controller constants and tuning values.
- */
+/** @brief Controller constants and tuning values. */
 
 #define IDLE_SHEAVE_POSITION 0 // in units of encoder counts, where 0 is the idle position, and the positive direction is towards the engine
 
@@ -129,9 +126,7 @@
 #define HIGH_GEAR 0.9
 
 
-/**
- * @brief Secondary RPM thresholds for gear shifting.
- */
+/** @brief Secondary RPM thresholds for gear shifting. */
 #define SLIP_SPEED ENGINE_ENGAGE_RPM / LOW_GEAR 
 #define CRUISE_LOW ENGINE_IDEAL_RPM / LOW_GEAR
 #define CRUISE_HIGH ENGINE_IDEAL_RPM / HIGH_GEAR
@@ -143,10 +138,11 @@
 
 #define LOW_MAX_SETPOINT 20000 // tune this, point sheave is fully engaged at low gear
 #define HOME_POSITION 0
+#define HOME_SPEED 400
+#define HOME_SPEED_SLOW 50
 
 #define clamp(x, min, max) (x < min ? min : x > max ? max : x)
 #define lerp(a, b, k) (a + (b - a) * k)
-
 
 #define RPM_Kp 2.0
 #define RPM_Kd 0
@@ -165,8 +161,6 @@
         lastPrintTime = currentTime; \
     } \
 } while(0)
-
-
 
 
 /**

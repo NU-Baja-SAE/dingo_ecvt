@@ -20,9 +20,7 @@ public:
      */
     int getCount();
 
-    /**
-     * @brief Convert encoder counts to stepper steps.
-     */
+    /** @brief Convert encoder counts to stepper steps. */
     int getSteps();
 
     /**
