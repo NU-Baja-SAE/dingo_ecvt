@@ -2,21 +2,27 @@
 
 ## Overview
 
-This repository contains the embedded control firmware for the Dingo ECVT system. It runs on an ESP32 and manages a DRV8462-driven stepper motor to position the CVT sheave based on engine RPM and operator-selected modes. Telemetry is published over CAN for logging and diagnostics.
+This repository contains the embedded control firmware for the Dingo ECVT system. It runs on an ESP32 and manages a DRV8462-driven stepper motor to position the CVT sheave based on engine RPM and operator-selected modes.
 
 ## High-level architecture
 
 - **Control loop**: A FreeRTOS timer drives the main controller tick that selects a mode, computes a sheave position setpoint, and publishes CAN telemetry.
 - **Motor subsystem**: A dedicated motor timer applies acceleration/velocity limiting and commands the DRV8462 driver via RMT step pulses.
 - **Sensing**: Hall-effect pulse counting provides engine RPM, and a quadrature encoder provides motor position feedback.
-- **Telemetry**: CAN messages broadcast engine RPM, motor setpoint, motor position, and brake state.
+- **Telemetry**: USB serial shows live Teleplot data. The bench logger receives CSV over UART. Optional CAN telemetry reports engine RPM, motor setpoint, and motor position.
+
+## UART logger
+
+Connect sender GPIO27 (TX) to logger GPIO32 (RX) and connect the ESP32 grounds. The link uses 3.3 V UART at 115200 baud, 8N1, with normal polarity and flow control disabled.
+
+Start the logger before powering on the sender to capture startup data. After initialization, the sender streams one newline-terminated CSV record every 50 ms for as long as it is running. The headerless fields are `engine_rpm,motor_setpoint,motor_position`. Both motor values are in steps.
 
 ## Detailed breakdown
 
 ### Application core
 
 - `src/main.cpp`: Arduino entry points, initializes the controller, and prints telemetry snapshots for debugging.
-- `include/controller.h` / `src/controller.cpp`: Main control logic, mode selection, homing sequence, RPM-to-setpoint logic, and CAN publish/consume logic.
+- `include/controller.h` / `src/controller.cpp`: Main control logic, mode selection, homing sequence, RPM-to-setpoint logic, and CAN telemetry.
 
 ### Motor control
 

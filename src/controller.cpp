@@ -7,25 +7,38 @@ Controller::Controller() : motor(),
                            enginePulseCounter(PRIMARY_HALL_PIN, PRIMARY_COUNTER_ID, PRIMARY_MAGNET_COUNT),
                            can(CAN_TX_PIN, CAN_RX_PIN)
 {
+
 }
 
-/**
- * @brief Start control timers, initialize I/O, and bring up CAN.
- */
+
+
 void Controller::init()
 {
     this->last_Error = 0.0f;
     this->resetHomingRoutine();
+
+    pinMode(LIMIT_SWITCH_PIN, INPUT);
+
+    #if CAN_ENABLED         // preprocessor directives (branch chosen by configs, not runtime)
+        can.begin();
+    #else 
+        pinMode(CAN_TX_PIN, INPUT);
+        pinMode(CAN_RX_PIN, INPUT);
+    #endif
+
+    motor.init();   // Start the motor timer as well
+    motor.enable(); // Enable the motor driver
+
     controller_timer = xTimerCreate("controller_timer",
-                                    pdMS_TO_TICKS(CONTROLLER_TIMER_RATE),
-                                    pdTRUE,
-                                    (void *)this, // Pass the Controller instance as timer ID
-                                    [](TimerHandle_t xTimer)
+                                    pdMS_TO_TICKS(CONTROLLER_TIMER_RATE), // converts your time period into FreeRTOS ticks
+                                    pdTRUE,                               // makes the rtos task repeat automatically rather than fire once (pdFALSE)
+                                    (void *)this,                         // Pass the Controller instance as timer ID
+                                    [](TimerHandle_t xTimer)              // This is the function to run, written as a lamda function here
                                     {
                                         // Timer callback function lambda
                                         // retrieve the Controller instance from the timer ID and call the timerCallback method
                                         Controller *controller = static_cast<Controller *>(pvTimerGetTimerID(xTimer));
-                                        controller->timerCallback();
+                                        controller->timerCallback();     // runs timer_callback
                                     });
 
     if (!controller_timer)
@@ -38,23 +51,16 @@ void Controller::init()
         Serial.printf("ERROR: Controller timer could not be started\n");
     }
 
-    pinMode(LIMIT_SWITCH_PIN, INPUT);
-    motor.init();   // Start the motor timer as well
-    motor.enable(); // Enable the motor driver
-    can.begin();    // Start the CAN bus
 }
 
-/**
- * @brief Main control loop tick executed by the FreeRTOS timer.
- */
+
+
 void Controller::timerCallback()
 {
     // Determine motor setpoint based on mode
     int32_t motorSetpoint = 0;
 
     float engineRPM = enginePulseCounter.getRPM();
-    this->brake_pressed = analogRead(BRAKE_PIN) > 1000;
-
     this->setMode();
 
     switch (this->controlMode)
@@ -64,9 +70,6 @@ void Controller::timerCallback()
     case BRAKE_CHECK:
     case ACCELERATION:
         motorSetpoint = this->rpmToSetpoint(engineRPM);
-        if (this->brake_pressed) {
-            motorSetpoint = HOME_POSITION;
-        }
         break;
 
     case DEBUG:
@@ -77,14 +80,17 @@ void Controller::timerCallback()
         motorSetpoint = this->homingRoutine();
         break;
 
-    case BRAKE:
-        motorSetpoint = HOME_POSITION;
     default:
         break;
     }
 
     // Apply setpoint to the motor controller.
     motor.setSetpoint(motorSetpoint);
+
+    const Telemetry sample{engineRPM, motorSetpoint, motor.getPosition()};
+    portENTER_CRITICAL(&telemetryMux);
+    telemetry = sample;
+    portEXIT_CRITICAL(&telemetryMux);
 
     // Check for motor faults reported by the driver.
     uint16_t fault = motor.getFault();
@@ -93,8 +99,22 @@ void Controller::timerCallback()
         Serial.printf("Motor fault detected! Fault code: 0x%X\n", fault);
     }
 
-    this->sendCan();
+    #if CAN_ENABLED
+        this->sendCan();
+    #endif
 }
+
+
+
+Controller::Telemetry Controller::telemetrySnapshot()
+{
+    portENTER_CRITICAL(&telemetryMux);
+    const Telemetry sample = telemetry;
+    portEXIT_CRITICAL(&telemetryMux);
+    return sample;
+}
+
+
 
 int Controller::rpmToSetpoint(float rpm)
 {
@@ -107,25 +127,27 @@ int Controller::rpmToSetpoint(float rpm)
     case TORQUE:
         targetRPM = ENGINE_IDEAL_RPM_TORQUE;
         break;
-    default:
+    default:                                    // all CASE statements must have default
         targetRPM = ENGINE_IDEAL_RPM_POWER;
         break;
     }
 
-    if (rpm < ENGINE_ENGAGE_RPM)
+    if (rpm < ENGINE_ENGAGE_RPM) 
     {
         return IDLE_MOTOR_SETPOINT;
     }
-    else
+    else 
     {
 
         float rpmError = targetRPM - rpm; // positive error means the rpm is too low
 
         float d_error = this->last_Error - rpmError; // Derivative error
 
-        float d_setpoint = -rpmError * RPM_Kp + d_error * RPM_Kd; // negative because lower rpm means more negative sheve position position
+        float d_setpoint = -rpmError * RPM_Kp + d_error * RPM_Kd; // negative because if rpmError is positive then rpm is too low, which means we want to decrease the sheave position
 
         float low_setpoint = lerp(IDLE_MOTOR_SETPOINT, LOW_MAX_SETPOINT, (rpm - ENGINE_ENGAGE_RPM) / (ENGINE_MAX_RPM - ENGINE_ENGAGE_RPM));
+        // figure out what low_setpoint means
+        // once the engine is engaged, it just limits how low the setpoint can go (not just IDLE, it's lerped)
 
         low_setpoint = clamp(low_setpoint, IDLE_MOTOR_SETPOINT, LOW_MAX_SETPOINT);
 
@@ -139,14 +161,6 @@ int Controller::rpmToSetpoint(float rpm)
 
 
 
-
-#define HOME_SPEED 400
-#define HOME_SPEED_SLOW 50
-
-/**
- * @brief 3-step homing routine to find the mechanical limit switch.
- * @return Motor setpoint for the current homing phase.
- */
 int Controller::homingRoutine()
 {
     // Limit switch is active high.
@@ -189,6 +203,8 @@ int Controller::homingRoutine()
     return this->motor.getPosition();
 }
 
+
+
 void Controller::resetHomingRoutine()
 {
     this->homingFirstTrigger = false;
@@ -228,14 +244,6 @@ void Controller::sendCan() {
         #endif
     }
 
-    CanMessage brakeStateMsg(CanDatabase::SECONDARY_RPM.id, (float)(this->brake_pressed ? 1 : 0));
-    ret = can.writeMessage(brakeStateMsg, 0);
-    if (ret != ESP_OK)    {
-        #ifdef CAN_DEBUG
-        Serial.printf("Failed to send BRAKE_STATE message. Error code: %s\n", esp_err_to_name(ret));
-        #endif
-    }
-
     #ifdef CAN_DEBUG
     twai_status_info_t status;
     if (twai_get_status_info(&status) == ESP_OK) {
@@ -244,33 +252,6 @@ void Controller::sendCan() {
     #endif
 }
 
-/**
- * @brief Read inbound CAN messages for brake and mode data.
- */
-void Controller::readCan() {
-    CanMessage message;
-    while (can.readMessage(message, 0) == ESP_OK) {
-        if (message.getId() == CanDatabase::BRAKE_POT.id && message.getDataType() == CanDatabase::BRAKE_POT.type) {
-            this->brake_pos = message.getFloat();
-            #ifdef CAN_DEBUG
-            Serial.printf(">BRAKE_POT:%.2f\n", this->brake_pos);
-            #endif
-
-            if (this->brake_pos > BRAKE_THRESHOLD) {
-                this->controlMode = BRAKE;
-            } else {
-                this->controlMode = POWER;  
-            }
-        } else if (message.getId() == CanDatabase::LINEAR_SPEED.id && message.getDataType() == CanDatabase::LINEAR_SPEED.type) {
-            float linearSpeed = message.getFloat();
-            #ifdef CAN_DEBUG
-            Serial.printf(">LINEAR_SPEED:%.2f\n", linearSpeed);
-            #endif
-
-        }
-
-    }
-}
 
 
 /**

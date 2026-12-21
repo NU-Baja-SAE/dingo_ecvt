@@ -1,7 +1,11 @@
 #include "motor.h"
 #include "config.h"
 
-Motor::Motor() : currentPosition(0), setpointPosition(0), currentVelocity(0.0f), stepAccumulator(0.0f), driver(), encoder(ENCODER_A_PIN, ENCODER_B_PIN, ENCODER_COUNTER_ID) {}
+Motor::Motor() : driver(), 
+                 encoder(ENCODER_A_PIN, ENCODER_B_PIN, ENCODER_COUNTER_ID) 
+{
+    
+}
 
 void Motor::init()
 {
@@ -9,12 +13,57 @@ void Motor::init()
     this->startTimer();
 }
 
-/**
- * @brief Start the FreeRTOS timer that drives motion updates.
- */
+void Motor::enable()
+{
+    this->driver.enable();
+}
+
+void Motor::disable()
+{
+    this->driver.disable();
+}
+
+int Motor::getPosition()
+{
+    return this->currentPosition;
+}
+
+int Motor::getSetpoint()
+{
+    return this->setpointPosition;
+}
+
+void Motor::setPosition(int position)
+{
+    this->currentPosition = position;
+    this->encoder.setCount(position);
+}
+
+void Motor::setSetpoint(int position)
+{
+    this->setpointPosition = position;
+}
+
+std::string Motor::log()
+{
+    return "\n>pos:" + std::to_string(this->currentPosition) + "\n>vel:" + std::to_string(this->currentVelocity) + "\n>setpoint:" + std::to_string(this->setpointPosition);
+}
+
+uint16_t Motor::getFault()
+{
+    return this->driver.readFault();
+}
+
+void Motor::setHome(int homePosition) {
+    this->currentPosition = homePosition;
+    // this->setpointPosition = homePosition;
+    this->currentVelocity = 0.0f;
+    this->stepAccumulator = 0.0f;
+    this->encoder.setCount(homePosition);
+}
+
 void Motor::startTimer()
 {
-
     TimerHandle_t motor_timer = xTimerCreate("motor_timer",
                                              pdMS_TO_TICKS(MOTOR_TIMER_RATE),
                                              pdTRUE,
@@ -38,44 +87,6 @@ void Motor::startTimer()
     }
 }
 
-/**
- * @brief Set the target motor position in step units.
- * @param position Target step position (0 = idle).
- */
-void Motor::setSetpoint(int position)
-{
-    this->setpointPosition = position;
-}
-
-int Motor::getPosition()
-{
-    return this->currentPosition;
-}
-
-int Motor::getSetpoint()
-{
-    return this->setpointPosition;
-}
-
-void Motor::setPosition(int position)
-{
-    this->currentPosition = position;
-    this->encoder.setCount(position);
-}
-
-void Motor::enable()
-{
-    this->driver.enable();
-}
-
-void Motor::disable()
-{
-    this->driver.disable();
-}
-
-/**
- * @brief Motor control tick that applies acceleration/velocity limits.
- */
 void Motor::timerCallback()
 {
     float timeStep = (float)MOTOR_TIMER_RATE / 1000.0f - 0.00005; // subtract 50us to ensure steps finish before next tick
@@ -140,23 +151,3 @@ void Motor::timerCallback()
 
 }
 
-
-
-std::string Motor::log()
-{
-    return "\n>pos:" + std::to_string(this->currentPosition) + "\n>vel:" + std::to_string(this->currentVelocity) + "\n>setpoint:" + std::to_string(this->setpointPosition);
-}
-
-
-uint16_t Motor::getFault()
-{
-    return this->driver.readFault();
-}
-
-void Motor::setHome(int homePosition) {
-    this->currentPosition = homePosition;
-    // this->setpointPosition = homePosition;
-    this->currentVelocity = 0.0f;
-    this->stepAccumulator = 0.0f;
-    this->encoder.setCount(homePosition);
-}

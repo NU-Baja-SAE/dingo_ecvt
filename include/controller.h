@@ -54,7 +54,6 @@ enum ControlMode {
     TORQUE,
     POWER,
     MANUAL,
-    BRAKE,
     DEBUG,
     HOMING,
     BRAKE_CHECK,
@@ -71,7 +70,6 @@ inline std::string controlModeToString(ControlMode mode) {
         case TORQUE: return "TORQUE";
         case POWER: return "POWER";
         case MANUAL: return "MANUAL";
-        case BRAKE: return "BRAKE";
         case DEBUG: return "DEBUG";
         case HOMING: return "HOMING";
         case BRAKE_CHECK: return "BRAKE_CHECK";
@@ -86,19 +84,14 @@ inline std::string controlModeToString(ControlMode mode) {
  */
 class Controller {
     public:
-        /**
-         * @brief Construct the controller and its subsystems.
-         */
+
+        /** @brief Construct the controller and its subsystems. */
         Controller();
 
-        /**
-         * @brief Initialize timers, I/O, motor driver, and CAN.
-         */
+        /** @brief Initialize timers, I/O, motor driver, and CAN. */
         void init();
 
-        /**
-         * @brief FreeRTOS timer handle used by main health checks.
-         */
+        /** @brief Handle for the FreeRTOS timer that triggers periodic control updates. */
         TimerHandle_t controller_timer;
 
         /**
@@ -108,15 +101,26 @@ class Controller {
         std::string log() {
             return motor.log() +
                    "\n>Engine_RPM:" + std::to_string(enginePulseCounter.getFilteredRPM()) +
-                   "\n>brake_state:" + std::to_string(analogRead(BRAKE_PIN) > 1000 ? 1 : 0) +
-                   "\n>manual_mode:" + std::to_string(this->brake_pressed ? 1 : 0) +
                    "\n>control_mode:" + controlModeToString(this->controlMode) + "|t";
         }
 
+        struct Telemetry {
+            float engineRPM;
+            int motorSetpoint;
+            int motorPosition;
+        };
+
+        Telemetry telemetrySnapshot();
+
+        /** @brief Format engine RPM and motor setpoint for Teleplot. */
+        std::string rpmSetpointLog() {
+            const Telemetry sample = telemetrySnapshot();
+            return ">Engine_RPM:" + std::to_string(sample.engineRPM) +
+                   "\n>setpoint:" + std::to_string(sample.motorSetpoint);
+        }
+
     private:
-        /**
-         * @brief Periodic control tick executed by the controller timer.
-         */
+        /** @brief Main control loop tick executed by the FreeRTOS timer. */
         void timerCallback();
 
         /**
@@ -127,7 +131,7 @@ class Controller {
         int rpmToSetpoint(float engineRPM);
 
         /**
-         * @brief Perform the limit-switch homing sequence.
+         * @brief 3-step homing routine to find the mechanical limit switch.
          * @return Motor setpoint for the current homing step.
          */
         int homingRoutine();
@@ -138,23 +142,19 @@ class Controller {
         void resetHomingRoutine();
 
         /**
-         * @brief Publish telemetry over CAN.
-         */
-        void sendCan();
-
-        /**
-         * @brief Consume CAN commands for mode and brake state.
-         */
-        void readCan();
-
-        /**
          * @brief Update control mode based on manual mode input.
          */
         void setMode();
 
+        /**
+         * @brief Publish telemetry over CAN.
+         */
+        void sendCan();
+
+        
+
+
         float last_Error;
-        float brake_pos = 0.0f;
-        bool brake_pressed = false;
         bool homingFirstTrigger = false;
         unsigned long homingTriggerTime = 0;
         Motor motor;
@@ -162,6 +162,9 @@ class Controller {
         BajaCan can;
         ControlMode controlMode = HOMING;
         float last_speed = 0.0f;
+        portMUX_TYPE telemetryMux = portMUX_INITIALIZER_UNLOCKED;
+        Telemetry telemetry{};
+
 };
 
 
